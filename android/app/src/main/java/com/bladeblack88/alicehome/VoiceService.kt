@@ -46,13 +46,25 @@ class VoiceService : Service(), TextToSpeech.OnInitListener {
                 .setSound(null)
                 .setDefaults(0)
                 .build()
-            startForeground(NOTIFICATION_ID, notification)
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                updateNotification("Нет разрешения на микрофон. Откройте настройки приложения")
+                publishState("Нет доступа к микрофону")
+                stopSelf()
+                return
+            }
+            if (Build.VERSION.SDK_INT >= 30) {
+                startForeground(NOTIFICATION_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            publishState("Запускаю голосовой модуль…")
             tts = TextToSpeech(this, this)
             cpuLock = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AliceHome:Voice").apply { setReferenceCounted(false); acquire() }
             running = true
             startVoskModel()
-        } catch (_: Exception) {
-            // A service failure must not take down the display process.
+        } catch (e: Exception) {
+            android.util.Log.e("AliceHome", "VoiceService startup failed", e)
+            publishState("Ошибка запуска: " + e.javaClass.simpleName + ": " + (e.message ?: "нет подробностей"))
             running = false
             try { stopForeground(true) } catch (_: Exception) {}
             stopSelf()
@@ -61,7 +73,14 @@ class VoiceService : Service(), TextToSpeech.OnInitListener {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         running = true
+        if (voskModel == null && !modelLoading) startVoskModel()
         return START_STICKY
+    }
+
+    private fun publishState(message: String) {
+        val intent = Intent("com.bladeblack88.alicehome.VOICE_STATE").setPackage(packageName)
+        intent.putExtra("message", message)
+        sendBroadcast(intent)
     }
 
     private fun createChannel() {
@@ -74,16 +93,21 @@ class VoiceService : Service(), TextToSpeech.OnInitListener {
     private fun startVoskModel() {
         if (modelLoading || voskModel != null || !running) return
         modelLoading = true
+        publishState("Загружаю русскую офлайн-модель…")
+        updateNotification("Загружаю офлайн-распознавание…")
         StorageService.unpack(this, "model-ru", "alice-vosk",
             { model ->
                 voskModel = model
                 modelLoading = false
+                publishState("Модель загружена · включаю микрофон…")
                 startContinuousRecognition()
                 updateNotification("Слушаю фразу «Алиса»")
             },
             { error ->
                 modelLoading = false
-                updateNotification("Не удалось загрузить офлайн-распознавание")
+                val detail = error.message ?: error.javaClass.simpleName
+                updateNotification("Ошибка загрузки модели: " + detail)
+                publishState("Не удалось загрузить русскую модель: " + detail)
                 android.util.Log.e("AliceHome", "Vosk model load failed", error)
             })
     }
@@ -106,16 +130,23 @@ class VoiceService : Service(), TextToSpeech.OnInitListener {
                     override fun onPartialResult(hypothesis: String?) {}
                     override fun onError(exception: Exception?) {
                         android.util.Log.e("AliceHome", "Vosk recognition error", exception)
-                        handler.postDelayed({ if (running) startContinuousRecognition() }, 1500)
+                        val detail = exception?.message ?: exception?.javaClass?.simpleName ?: "неизвестная ошибка"
+                        publishState("Ошибка микрофона: " + detail)
+                        updateNotification("Ошибка микрофона: " + detail)
+                        handler.postDelayed({ if (running) startContinuousRecognition() }, 2500)
                     }
                     override fun onTimeout() {
                         handler.post { if (running) startContinuousRecognition() }
                     }
                 })
             }
+            publishState("Слушаю · скажите «Алиса»")
         } catch (e: Exception) {
             android.util.Log.e("AliceHome", "Cannot start Vosk microphone", e)
-            handler.postDelayed({ if (running) startContinuousRecognition() }, 2500)
+            val detail = e.message ?: e.javaClass.simpleName
+            publishState("Не удалось включить микрофон: " + detail)
+            updateNotification("Не удалось включить микрофон: " + detail)
+            handler.postDelayed({ if (running) startContinuousRecognition() }, 3000)
         }
     }
 
@@ -236,11 +267,12 @@ class VoiceService : Service(), TextToSpeech.OnInitListener {
     private fun say(text: String) {
         val engine = tts ?: return
         speechService?.setPause(true)
+        publishState("Алиса отвечает…")
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String?) {}
-            override fun onDone(id: String?) { handler.post { if (running) speechService?.setPause(false) } }
+            override fun onDone(id: String?) { handler.post { if (running) { speechService?.setPause(false); publishState("Слушаю · скажите «Алиса»") } } }
             @Deprecated("Deprecated in Java")
-            override fun onError(id: String?) { handler.post { if (running) speechService?.setPause(false) } }
+            override fun onError(id: String?) { handler.post { if (running) { speechService?.setPause(false); publishState("Слушаю · скажите «Алиса»") } } }
         })
         engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "alice-${System.currentTimeMillis()}")
     }
