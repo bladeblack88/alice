@@ -1,7 +1,7 @@
 import UIKit
 
 final class ViewController: UIViewController {
-    private let assistant = VoiceAssistant()
+    private let assistant = VoiceAssistant()\n    private let weatherService = WeatherService()
     private let clockLabel = UILabel()
     private let dateLabel = UILabel()
     private let greetingLabel = UILabel()
@@ -74,7 +74,7 @@ final class ViewController: UIViewController {
         widgets.distribution = .fillEqually
         widgets.spacing = 12
         widgets.addArrangedSubview(makeWidget(title: "ПОГОДА", valueLabel: weatherValueLabel,
-                                               initialValue: "Подключим прогноз", symbol: "☀"))
+                                               initialValue: "Определяем погоду…", symbol: "☀"))
         widgets.addArrangedSubview(makeWidget(title: "СЕЙЧАС ИГРАЕТ", valueLabel: musicValueLabel,
                                                initialValue: "Подключим Яндекс Музыку", symbol: "♫"))
         root.addArrangedSubview(widgets)
@@ -215,6 +215,13 @@ final class ViewController: UIViewController {
                 ? "Я рядом. Нажми кнопку, чтобы поговорить"
                 : "Разреши доступ к микрофону и распознаванию речи"
         }
+    }
+
+    private func configureWeather() {
+        weatherService.onUpdate = { [weak self] value in
+            self?.weatherValueLabel.text = value
+        }
+        weatherService.start()
     }
 
     @objc private func microphoneTapped() {
