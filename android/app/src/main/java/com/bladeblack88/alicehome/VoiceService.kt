@@ -38,7 +38,8 @@ class VoiceService : Service(), TextToSpeech.OnInitListener {
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
-                .setSilent(true)
+                .setSound(null)
+                .setDefaults(0)
                 .build()
             startForeground(NOTIFICATION_ID, notification)
             tts = TextToSpeech(this, this)
@@ -60,7 +61,7 @@ class VoiceService : Service(), TextToSpeech.OnInitListener {
 
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
-            val channel = NotificationChannel(CHANNEL, "Голосовая активация", NotificationManager.IMPORTANCE_LOW)
+            val channel = NotificationChannel(CHANNEL, "Голосовая активация", NotificationManager.IMPORTANCE_LOW).apply { setSound(null, null); enableVibration(false); setShowBadge(false) }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
     }
@@ -203,7 +204,7 @@ class VoiceService : Service(), TextToSpeech.OnInitListener {
             .setContentTitle("Алиса Дом")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setOngoing(true).setOnlyAlertOnce(true).setSilent(true).build()
+            .setOngoing(true).setOnlyAlertOnce(true).setSound(null).setDefaults(0).build()
         manager.notify(NOTIFICATION_ID, notification)
         listen(2300)
     }
