@@ -1,0 +1,232 @@
+package com.bladeblack88.alicehome
+
+import android.Manifest
+import android.app.*
+import android.content.*
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationManager
+import android.os.*
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.*
+import kotlin.concurrent.thread
+import org.json.JSONObject
+
+class VoiceService : Service(), TextToSpeech.OnInitListener {
+    private val handler = Handler(Looper.getMainLooper())
+    private var recognizer: SpeechRecognizer? = null
+    private var tts: TextToSpeech? = null
+    private var running = false
+    private var awaitingCommand = false
+    private var lastSpeech = 0L
+
+    override fun onCreate() {
+        super.onCreate()
+        tts = TextToSpeech(this, this)
+        createChannel()
+        val notification = Notification.Builder(this, CHANNEL)
+            .setContentTitle("Алиса Дом")
+            .setContentText("Голосовая активация «Алиса» включена")
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setOngoing(true)
+            .build()
+        startForeground(NOTIFICATION_ID, notification)
+        running = true
+        listen()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        running = true
+        return START_STICKY
+    }
+
+    private fun createChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val channel = NotificationChannel(CHANNEL, "Голосовая активация", NotificationManager.IMPORTANCE_LOW)
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+    }
+
+    private fun listen(delay: Long = 500) {
+        if (!running || !SpeechRecognizer.isRecognitionAvailable(this)) return
+        handler.postDelayed({
+            if (!running) return@postDelayed
+            try {
+                recognizer?.destroy()
+                recognizer = SpeechRecognizer.createSpeechRecognizer(this)
+                recognizer?.setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) {}
+                    override fun onBeginningOfSpeech() {}
+                    override fun onRmsChanged(rmsdB: Float) {}
+                    override fun onBufferReceived(buffer: ByteArray?) {}
+                    override fun onEndOfSpeech() {}
+                    override fun onError(error: Int) { listen(900) }
+                    override fun onResults(results: Bundle?) {
+                        val phrase = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                        handlePhrase(phrase)
+                    }
+                    override fun onPartialResults(partialResults: Bundle?) {}
+                    override fun onEvent(eventType: Int, params: Bundle?) {}
+                })
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
+                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                }
+                recognizer?.startListening(intent)
+            } catch (_: Exception) { listen(1200) }
+        }, delay)
+    }
+
+    private fun handlePhrase(raw: String) {
+        val phrase = raw.lowercase(Locale("ru", "RU")).trim()
+        if (!awaitingCommand) {
+            if (phrase.contains("алиса")) {
+                awaitingCommand = true
+                val command = phrase.substringAfter("алиса").trim(' ', ',', '.', '!', '?')
+                if (command.isNotBlank()) execute(command) else {
+                    say("Да, я слушаю")
+                    listen(1100)
+                }
+            } else listen()
+        } else execute(phrase)
+    }
+
+    private fun execute(command: String) {
+        awaitingCommand = false
+        lastSpeech = System.currentTimeMillis()
+        val now = Date()
+        when {
+            command.contains("время") || command.contains("который час") ->
+                respond("Сейчас " + SimpleDateFormat("HH:mm", Locale("ru", "RU")).format(now))
+            command.contains("дата") || command.contains("число") || command.contains("день недели") ->
+                respond("Сегодня " + SimpleDateFormat("d MMMM, EEEE", Locale("ru", "RU")).format(now))
+            command.contains("поставь будильник") || command.contains("разбуди") || command.contains("будильник на") ->
+                setAlarm(command)
+            command.contains("погода") || command.contains("температура") ->
+                getWeather()
+            command.contains("привет") -> respond("Привет! Я здесь.")
+            command.contains("помощь") || command.contains("умеешь") ->
+                respond("Я могу сообщить время, дату, погоду и поставить будильник. Музыку и умный дом нужно подключить отдельно.")
+            else -> respond("Я услышала. Пока я умею сообщать время, дату, погоду и ставить будильник.")
+        }
+    }
+
+    private fun setAlarm(command: String) {
+        val match = Regex("(\\d{1,2})[:.](\\d{2})").find(command)
+            ?: Regex("(?:на|в)\\s+(\\d{1,2})").find(command)
+        if (match == null) { respond("Назови время, например: поставь будильник на 7:30"); return }
+        val hour = match.groupValues[1].toIntOrNull() ?: return
+        val minute = match.groupValues.getOrNull(2)?.toIntOrNull() ?: 0
+        if (hour !in 0..23 || minute !in 0..59) { respond("Такое время не подходит"); return }
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, hour); set(Calendar.MINUTE, minute); set(Calendar.SECOND, 0)
+            if (timeInMillis <= System.currentTimeMillis()) add(Calendar.DAY_OF_YEAR, 1)
+        }
+        val intent = Intent(this, AlarmReceiver::class.java)
+        val pending = PendingIntent.getBroadcast(this, 77, intent, PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
+        val alarm = getSystemService(ALARM_SERVICE) as AlarmManager
+        if (Build.VERSION.SDK_INT >= 23) alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cal.timeInMillis, pending)
+        else alarm.setExact(AlarmManager.RTC_WAKEUP, cal.timeInMillis, pending)
+        respond("Будильник установлен на " + String.format(Locale.US, "%02d:%02d", hour, minute))
+    }
+
+    private fun getWeather() {
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
+            checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            respond("Разреши доступ к местоположению в настройках приложения, чтобы узнать погоду"); return
+        }
+        thread {
+            try {
+                val lm = getSystemService(LOCATION_SERVICE) as LocationManager
+                val providers = lm.getProviders(true)
+                val location: Location? = providers.mapNotNull {
+                    try { lm.getLastKnownLocation(it) } catch (_: SecurityException) { null }
+                }.maxByOrNull { it.time }
+                if (location == null) { handler.post { respond("Не удалось определить местоположение. Включи геолокацию и попробуй снова") }; return@thread }
+                val url = URL("https://api.open-meteo.com/v1/forecast?latitude=${location.latitude}&longitude=${location.longitude}&current=temperature_2m,apparent_temperature,weather_code&timezone=auto")
+                val conn = url.openConnection() as HttpURLConnection
+                conn.connectTimeout = 8000; conn.readTimeout = 8000
+                val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                val current = json.getJSONObject("current")
+                val temp = current.getDouble("temperature_2m").toInt()
+                val feels = current.getDouble("apparent_temperature").toInt()
+                val description = when (current.getInt("weather_code")) {
+                    0 -> "ясно"; 1,2 -> "переменная облачность"; 3 -> "облачно"
+                    45,48 -> "туман"; in 51..67 -> "дождь"; in 71..77 -> "снег"
+                    in 80..82 -> "ливень"; in 95..99 -> "гроза"; else -> "переменная погода"
+                }
+                handler.post { respond("Сейчас $description, $temp градусов. Ощущается как $feels") }
+                conn.disconnect()
+            } catch (_: Exception) {
+                handler.post { respond("Не получилось получить прогноз погоды. Проверь интернет") }
+            }
+        }
+    }
+
+    private fun respond(text: String) {
+        say(text)
+        val manager = getSystemService(NotificationManager::class.java)
+        val notification = Notification.Builder(this, CHANNEL)
+            .setContentTitle("Алиса Дом")
+            .setContentText(text)
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setOngoing(true).build()
+        manager.notify(NOTIFICATION_ID, notification)
+        listen(2300)
+    }
+
+    private fun say(text: String) {
+        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "alice-${System.currentTimeMillis()}")
+    }
+
+    override fun onInit(status: Int) {
+        if (status == TextToSpeech.SUCCESS) tts?.language = Locale("ru", "RU")
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val restart = Intent(applicationContext, VoiceService::class.java)
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(restart) else startService(restart)
+        super.onTaskRemoved(rootIntent)
+    }
+
+    override fun onDestroy() {
+        running = false
+        handler.removeCallbacksAndMessages(null)
+        recognizer?.destroy()
+        tts?.shutdown()
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object { private const val CHANNEL = "alice_voice"; private const val NOTIFICATION_ID = 7101 }
+}
+
+class AlarmReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel("alice_alarm", "Будильник", NotificationManager.IMPORTANCE_HIGH))
+        val notification = Notification.Builder(context, if (Build.VERSION.SDK_INT >= 26) "alice_alarm" else "")
+            .setContentTitle("Алиса Дом — будильник")
+            .setContentText("Пора вставать!")
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setAutoCancel(true)
+            .build()
+        nm.notify(7102, notification)
+        val tts = TextToSpeech(context) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                ttsRef?.language = Locale("ru", "RU")
+                ttsRef?.speak("Пора вставать!", TextToSpeech.QUEUE_FLUSH, null, "alarm")
+            }
+        }
+        ttsRef = tts
+    }
+    companion object { private var ttsRef: TextToSpeech? = null }
+}
