@@ -25,18 +25,21 @@ class VoiceService : Service(), TextToSpeech.OnInitListener {
     private var running = false
     private var awaitingCommand = false
     private var lastSpeech = 0L
+    private var cpuLock: PowerManager.WakeLock? = null
 
     override fun onCreate() {
         super.onCreate()
         tts = TextToSpeech(this, this)
         createChannel()
-        val notification = Notification.Builder(this, CHANNEL)
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else Notification.Builder(this)
+        val notification = builder
             .setContentTitle("Алиса Дом")
             .setContentText("Голосовая активация «Алиса» включена")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setOngoing(true)
             .build()
         startForeground(NOTIFICATION_ID, notification)
+        cpuLock = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AliceHome:Voice").apply { setReferenceCounted(false); acquire() }
         running = true
         listen()
     }
@@ -173,7 +176,8 @@ class VoiceService : Service(), TextToSpeech.OnInitListener {
     private fun respond(text: String) {
         say(text)
         val manager = getSystemService(NotificationManager::class.java)
-        val notification = Notification.Builder(this, CHANNEL)
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else Notification.Builder(this)
+        val notification = builder
             .setContentTitle("Алиса Дом")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
@@ -200,6 +204,7 @@ class VoiceService : Service(), TextToSpeech.OnInitListener {
         running = false
         handler.removeCallbacksAndMessages(null)
         recognizer?.destroy()
+        if (cpuLock?.isHeld == true) cpuLock?.release()
         tts?.shutdown()
         super.onDestroy()
     }
