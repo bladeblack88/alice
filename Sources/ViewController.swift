@@ -74,9 +74,9 @@ final class ViewController: UIViewController {
         widgets.distribution = .fillEqually
         widgets.spacing = 12
         widgets.addArrangedSubview(makeWidget(title: "ПОГОДА", valueLabel: weatherValueLabel,
-                                               initialValue: "Загрузка погоды…", symbol: "☀"))
+                                               initialValue: "Подключим прогноз", symbol: "☀"))
         widgets.addArrangedSubview(makeWidget(title: "СЕЙЧАС ИГРАЕТ", valueLabel: musicValueLabel,
-                                               initialValue: "Музыка появится здесь", symbol: "♫"))
+                                               initialValue: "Подключим Яндекс Музыку", symbol: "♫"))
         root.addArrangedSubview(widgets)
         widgets.heightAnchor.constraint(equalToConstant: 82).isActive = true
 
@@ -85,7 +85,7 @@ final class ViewController: UIViewController {
         assistantArea.alignment = .center
         assistantArea.spacing = 8
 
-        statusLabel.text = "Я рядом. Скажи «Алиса» или нажми кнопку"
+        statusLabel.text = "Я рядом. Нажми кнопку, чтобы поговорить"
         statusLabel.font = UIFont.systemFont(ofSize: 18, weight: .medium)
         statusLabel.textColor = .white
         statusLabel.textAlignment = .center
@@ -105,7 +105,7 @@ final class ViewController: UIViewController {
         orbButton.widthAnchor.constraint(equalToConstant: 132).isActive = true
         orbButton.heightAnchor.constraint(equalToConstant: 132).isActive = true
 
-        listeningHintLabel.text = "НАЖМИ, ЧТОБЫ ПОГОВОРИТЬ"
+        listeningHintLabel.text = "ГОЛОСОВОЕ УПРАВЛЕНИЕ"
         listeningHintLabel.font = UIFont.systemFont(ofSize: 10, weight: .semibold)
         listeningHintLabel.textColor = UIColor(white: 0.48, alpha: 1)
 
