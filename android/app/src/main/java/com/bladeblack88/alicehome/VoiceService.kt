@@ -34,9 +34,11 @@ class VoiceService : Service(), TextToSpeech.OnInitListener {
             val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else Notification.Builder(this)
             val notification = builder
                 .setContentTitle("Алиса Дом")
-                .setContentText("Голосовая активация «Алиса» включена")
+                .setContentText("Ожидаю фразу «Алиса»")
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
                 .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setSilent(true)
                 .build()
             startForeground(NOTIFICATION_ID, notification)
             tts = TextToSpeech(this, this)
@@ -63,34 +65,47 @@ class VoiceService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
+    private var listenPending = false
+
+    private fun ensureRecognizer() {
+        if (recognizer != null || !SpeechRecognizer.isRecognitionAvailable(this)) return
+        recognizer = SpeechRecognizer.createSpeechRecognizer(this).also { speech ->
+            speech.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {}
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() {}
+                override fun onError(error: Int) { listen(1200) }
+                override fun onResults(results: Bundle?) {
+                    val phrase = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                    handlePhrase(phrase)
+                }
+                override fun onPartialResults(partialResults: Bundle?) {}
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+        }
+    }
+
     private fun listen(delay: Long = 500) {
-        if (!running || !SpeechRecognizer.isRecognitionAvailable(this)) return
+        if (!running || !SpeechRecognizer.isRecognitionAvailable(this) || listenPending) return
+        listenPending = true
         handler.postDelayed({
+            listenPending = false
             if (!running) return@postDelayed
             try {
-                recognizer?.destroy()
-                recognizer = SpeechRecognizer.createSpeechRecognizer(this)
-                recognizer?.setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle?) {}
-                    override fun onBeginningOfSpeech() {}
-                    override fun onRmsChanged(rmsdB: Float) {}
-                    override fun onBufferReceived(buffer: ByteArray?) {}
-                    override fun onEndOfSpeech() {}
-                    override fun onError(error: Int) { listen(900) }
-                    override fun onResults(results: Bundle?) {
-                        val phrase = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                        handlePhrase(phrase)
-                    }
-                    override fun onPartialResults(partialResults: Bundle?) {}
-                    override fun onEvent(eventType: Int, params: Bundle?) {}
-                })
-                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                ensureRecognizer()
+                val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
                     putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                    putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
                 }
-                recognizer?.startListening(intent)
-            } catch (_: Exception) { listen(1200) }
+                recognizer?.startListening(speechIntent) ?: listen(2000)
+            } catch (_: Exception) {
+                listen(2000)
+            }
         }, delay)
     }
 
@@ -188,7 +203,7 @@ class VoiceService : Service(), TextToSpeech.OnInitListener {
             .setContentTitle("Алиса Дом")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setOngoing(true).build()
+            .setOngoing(true).setOnlyAlertOnce(true).setSilent(true).build()
         manager.notify(NOTIFICATION_ID, notification)
         listen(2300)
     }
@@ -198,7 +213,21 @@ class VoiceService : Service(), TextToSpeech.OnInitListener {
     }
 
     override fun onInit(status: Int) {
-        if (status == TextToSpeech.SUCCESS) tts?.language = Locale("ru", "RU")
+        if (status != TextToSpeech.SUCCESS) return
+        val engine = tts ?: return
+        engine.language = Locale("ru", "RU")
+        engine.setSpeechRate(0.94f)
+        engine.setPitch(1.06f)
+        if (Build.VERSION.SDK_INT >= 21) {
+            val femaleRussian = engine.voices
+                ?.filter { it.locale.language == "ru" }
+                ?.sortedWith(compareByDescending<android.speech.tts.Voice> {
+                    val name = it.name.lowercase(Locale.ROOT)
+                    name.contains("female") || name.contains("-ruf") || name.contains("woman")
+                }.thenByDescending { it.quality })
+                ?.firstOrNull()
+            if (femaleRussian != null) engine.voice = femaleRussian
+        }
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -210,7 +239,9 @@ class VoiceService : Service(), TextToSpeech.OnInitListener {
     override fun onDestroy() {
         running = false
         handler.removeCallbacksAndMessages(null)
+        recognizer?.stopListening()
         recognizer?.destroy()
+        recognizer = null
         if (cpuLock?.isHeld == true) cpuLock?.release()
         tts?.shutdown()
         super.onDestroy()
