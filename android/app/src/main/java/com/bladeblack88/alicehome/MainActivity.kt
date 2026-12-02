@@ -184,10 +184,10 @@ class MainActivity : Activity() {
         val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         right.addView(row1, LinearLayout.LayoutParams(-1, 0, 1f))
         right.addView(row2, LinearLayout.LayoutParams(-1, 0, 1f))
-        row1.addView(tile("⌂", "УМНЫЙ ДОМ", "Комнаты и устройства", "Подключение устройств"), tileParams())
-        row1.addView(tile("♫", "МУЗЫКА", "Любимые треки", "Скоро"), tileParams())
-        row2.addView(tile("◷", "БУДИЛЬНИК", "Голосовые команды", "«Алиса, разбуди в 7»"), tileParams())
-        row2.addView(tile("☼", "ПОГОДА", "Спросите Алису", "«Какая погода сегодня?»"), tileParams())
+        row1.addView(tile("⌂", "УМНЫЙ ДОМ", "Управление домом", "Подключение устройств — скоро"), tileParams())
+        row1.addView(tile("♫", "МУЗЫКА", "Музыка и радио", "Подключение сервиса — скоро"), tileParams())
+        row2.addView(tile("◷", "БУДИЛЬНИК", "Ваше расписание", "«Алиса, разбуди в 7:00»"), tileParams())
+        row2.addView(tile("☼", "ПОГОДА", "Погода за окном", "«Алиса, какая погода?»"), tileParams())
 
         val footer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -195,7 +195,7 @@ class MainActivity : Activity() {
             setPadding(dp(2), dp(8), dp(2), 0)
         }
         val orb = VoiceOrb(this)
-        footer.addView(orb, LinearLayout.LayoutParams(dp(54), dp(54)))
+        footer.addView(orb, LinearLayout.LayoutParams(dp(62), dp(62)))
         val voiceText = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), 0, 0, 0)
@@ -215,7 +215,7 @@ class MainActivity : Activity() {
         voiceText.addView(status)
         footer.addView(voiceText, LinearLayout.LayoutParams(0, -2, 1f))
         val hint = TextView(this).apply {
-            text = "ВСЕГДА НА СВЯЗИ"
+            text = "SMART HOME  ·  01"
             textSize = 9f
             letterSpacing = 0.16f
             setTextColor(Color.rgb(155, 177, 208))
@@ -230,41 +230,63 @@ class MainActivity : Activity() {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(18), dp(12), dp(14), dp(12))
-            background = rounded(Color.argb(76, 17, 29, 59), dp(20), Color.argb(58, 210, 226, 255))
+            setPadding(dp(20), dp(15), dp(18), dp(14))
+            val shape = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.argb(118, 48, 69, 111), Color.argb(70, 18, 29, 57))
+            )
+            shape.cornerRadius = dp(22).toFloat()
+            shape.setStroke(dp(1), Color.argb(52, 220, 232, 255))
+            background = shape
+            elevation = dp(3).toFloat()
+        }
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
         val symbol = TextView(this).apply {
             text = icon
-            textSize = 25f
-            setTextColor(Color.rgb(163, 202, 255))
+            textSize = 27f
+            setTextColor(Color.rgb(185, 218, 255))
             typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            gravity = Gravity.CENTER
         }
+        val symbolBg = GradientDrawable().apply {
+            setColor(Color.argb(40, 145, 190, 255))
+            cornerRadius = dp(14).toFloat()
+        }
+        symbol.background = symbolBg
+        top.addView(symbol, LinearLayout.LayoutParams(dp(48), dp(44)))
         val heading = TextView(this).apply {
             text = title
-            textSize = 9f
-            letterSpacing = 0.16f
-            setTextColor(Color.rgb(167, 190, 226))
-        }
-        val value = TextView(this).apply {
-            text = subtitle
-            textSize = 15f
-            setTextColor(Color.WHITE)
+            textSize = 10f
+            letterSpacing = 0.13f
+            setTextColor(Color.rgb(190, 208, 239))
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         }
+        val headingParams = LinearLayout.LayoutParams(0, -2, 1f)
+        headingParams.leftMargin = dp(12)
+        top.addView(heading, headingParams)
+        card.addView(top, LinearLayout.LayoutParams(-1, dp(48)))
+
+        val value = TextView(this).apply {
+            text = subtitle
+            textSize = 17f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            maxLines = 1
+        }
+        val vp = LinearLayout.LayoutParams(-1, -2)
+        vp.topMargin = dp(12)
+        card.addView(value, vp)
         val foot = TextView(this).apply {
             text = detail
-            textSize = 10f
-            setTextColor(Color.rgb(169, 186, 218))
+            textSize = 11f
+            setTextColor(Color.rgb(172, 192, 225))
+            maxLines = 1
         }
-        card.addView(symbol, LinearLayout.LayoutParams(-1, dp(30)))
-        val hp = LinearLayout.LayoutParams(-1, -2)
-        hp.topMargin = dp(5)
-        card.addView(heading, hp)
-        val vp = LinearLayout.LayoutParams(-1, -2)
-        vp.topMargin = dp(3)
-        card.addView(value, vp)
         val fp = LinearLayout.LayoutParams(-1, -2)
-        fp.topMargin = dp(4)
+        fp.topMargin = dp(5)
         card.addView(foot, fp)
         return card
     }
