@@ -1,43 +1,87 @@
-name: Build iOS app
+name: Build Alice for jailbroken iPad
 
 on:
   workflow_dispatch:
   push:
     branches: [main]
+    paths:
+      - "Sources/**"
+      - "Supporting/**"
+      - "project.yml"
+      - ".github/workflows/build.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: alice-ios-build
+  cancel-in-progress: false
 
 jobs:
   build:
-    runs-on: macos-14
+    runs-on: macos-15
+    timeout-minutes: 45
     steps:
       - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Install XcodeGen
-        run: brew install xcodegen
+      - name: Show build environment
+        run: |
+          sw_vers
+          xcodebuild -version
+          xcodebuild -showsdks
+
+      - name: Install build tools
+        run: brew install xcodegen ldid
 
       - name: Generate Xcode project
         run: xcodegen generate
 
-      - name: Build unsigned app
+      - name: Build unsigned iOS archive
         run: |
-          xcodebuild \
-            -project AliceHome.xcodeproj \
-            -scheme AliceHome \
-            -sdk iphoneos \
-            -configuration Release \
-            -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO \
-            build
+          set -o pipefail
+          xcodebuild -project AliceHome.xcodeproj -scheme AliceHome -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -archivePath build/AliceHome.xcarchive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO archive
 
-      - name: Package unsigned IPA
+      - name: Fake-sign app for AppSync Unified
         run: |
-          mkdir -p Payload
-          cp -R build/Build/Products/Release-iphoneos/AliceHome.app Payload/
-          /usr/bin/zip -r AliceHome-unsigned.ipa Payload
+          set -euo pipefail
+          APP="build/AliceHome.xcarchive/Products/Applications/AliceHome.app"
+          test -d "$APP"
+          EXECUTABLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist")
+          test -f "$APP/$EXECUTABLE"
+          while IFS= read -r -d '' FILE; do
+            if file "$FILE" | grep -q 'Mach-O'; then ldid -S "$FILE"; fi
+          done < <(find "$APP" -type f -print0)
+          ldid -e "$APP/$EXECUTABLE" >/dev/null
 
-      - name: Upload IPA
+      - name: Package fakesigned IPA
+        run: |
+          set -euo pipefail
+          mkdir -p build/Payload
+          cp -R build/AliceHome.xcarchive/Products/Applications/AliceHome.app build/Payload/
+          cd build
+          /usr/bin/zip -qry AliceHome.ipa Payload
+          ls -lh AliceHome.ipa
+
+      - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AliceHome-unsigned-ipa
-          path: AliceHome-unsigned.ipa
-          if-no-files-found: error
+          name: AliceHome-IPA
+          path: build/AliceHome.ipa
+          retention-days: 30
+
+      - name: Publish direct IPA download
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: alice-latest
+          name: Alice Home для iPad mini 2
+          body: |
+            Fakesigned IPA для jailbroken iPad.
+            Для установки требуется AppSync Unified.
+            Проект рассчитан на iOS 12.0+.
+          files: build/AliceHome.ipa
+          overwrite_files: true
+          make_latest: false
