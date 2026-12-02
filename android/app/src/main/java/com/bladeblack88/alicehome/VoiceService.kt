@@ -7,9 +7,7 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
 import android.os.*
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
+import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.TextToSpeech
 import java.net.HttpURLConnection
 import java.net.URL
@@ -17,10 +15,17 @@ import java.text.SimpleDateFormat
 import java.util.*
 import kotlin.concurrent.thread
 import org.json.JSONObject
+import org.vosk.Model
+import org.vosk.Recognizer
+import org.vosk.android.RecognitionListener as VoskRecognitionListener
+import org.vosk.android.SpeechService
+import org.vosk.android.StorageService
 
 class VoiceService : Service(), TextToSpeech.OnInitListener {
     private val handler = Handler(Looper.getMainLooper())
-    private var recognizer: SpeechRecognizer? = null
+    private var voskModel: Model? = null
+    private var speechService: SpeechService? = null
+    private var modelLoading = false
     private var tts: TextToSpeech? = null
     private var running = false
     private var awaitingCommand = false
@@ -45,7 +50,7 @@ class VoiceService : Service(), TextToSpeech.OnInitListener {
             tts = TextToSpeech(this, this)
             cpuLock = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AliceHome:Voice").apply { setReferenceCounted(false); acquire() }
             running = true
-            listen()
+            startVoskModel()
         } catch (_: Exception) {
             // A service failure must not take down the display process.
             running = false
@@ -66,48 +71,69 @@ class VoiceService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
-    private var listenPending = false
-
-    private fun ensureRecognizer() {
-        if (recognizer != null || !SpeechRecognizer.isRecognitionAvailable(this)) return
-        recognizer = SpeechRecognizer.createSpeechRecognizer(this).also { speech ->
-            speech.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) {}
-                override fun onBeginningOfSpeech() {}
-                override fun onRmsChanged(rmsdB: Float) {}
-                override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() {}
-                override fun onError(error: Int) { listen(1200) }
-                override fun onResults(results: Bundle?) {
-                    val phrase = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                    handlePhrase(phrase)
-                }
-                override fun onPartialResults(partialResults: Bundle?) {}
-                override fun onEvent(eventType: Int, params: Bundle?) {}
+    private fun startVoskModel() {
+        if (modelLoading || voskModel != null || !running) return
+        modelLoading = true
+        StorageService.unpack(this, "model-ru", "alice-vosk",
+            { model ->
+                voskModel = model
+                modelLoading = false
+                startContinuousRecognition()
+                updateNotification("Слушаю фразу «Алиса»")
+            },
+            { error ->
+                modelLoading = false
+                updateNotification("Не удалось загрузить офлайн-распознавание")
+                android.util.Log.e("AliceHome", "Vosk model load failed", error)
             })
+    }
+
+    private fun startContinuousRecognition() {
+        if (!running) return
+        val model = voskModel ?: return
+        try {
+            speechService?.stop()
+            speechService?.shutdown()
+            val recognizer = Recognizer(model, 16000.0f)
+            speechService = SpeechService(recognizer, 16000.0f).also { service ->
+                service.startListening(object : VoskRecognitionListener {
+                    override fun onResult(hypothesis: String?) {
+                        processVoskText(hypothesis)
+                    }
+                    override fun onFinalResult(hypothesis: String?) {
+                        processVoskText(hypothesis)
+                    }
+                    override fun onPartialResult(hypothesis: String?) {}
+                    override fun onError(exception: Exception?) {
+                        android.util.Log.e("AliceHome", "Vosk recognition error", exception)
+                        handler.postDelayed({ if (running) startContinuousRecognition() }, 1500)
+                    }
+                    override fun onTimeout() {
+                        handler.post { if (running) startContinuousRecognition() }
+                    }
+                })
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("AliceHome", "Cannot start Vosk microphone", e)
+            handler.postDelayed({ if (running) startContinuousRecognition() }, 2500)
         }
     }
 
-    private fun listen(delay: Long = 500) {
-        if (!running || !SpeechRecognizer.isRecognitionAvailable(this) || listenPending) return
-        listenPending = true
-        handler.postDelayed({
-            listenPending = false
-            if (!running) return@postDelayed
-            try {
-                ensureRecognizer()
-                val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
-                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-                    putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-                }
-                recognizer?.startListening(speechIntent) ?: listen(2000)
-            } catch (_: Exception) {
-                listen(2000)
-            }
-        }, delay)
+    private fun processVoskText(hypothesis: String?) {
+        if (hypothesis.isNullOrBlank()) return
+        try {
+            val text = JSONObject(hypothesis).optString("text").trim()
+            if (text.isNotBlank()) handler.post { if (running) handlePhrase(text) }
+        } catch (_: Exception) { }
+    }
+
+    private fun updateNotification(message: String) {
+        val manager = getSystemService(NotificationManager::class.java)
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else Notification.Builder(this)
+        manager.notify(NOTIFICATION_ID, builder.setContentTitle("Алиса Дом")
+            .setContentText(message)
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setOngoing(true).setOnlyAlertOnce(true).setSound(null).setDefaults(0).build())
     }
 
     private fun handlePhrase(raw: String) {
@@ -206,11 +232,18 @@ class VoiceService : Service(), TextToSpeech.OnInitListener {
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setOngoing(true).setOnlyAlertOnce(true).setSound(null).setDefaults(0).build()
         manager.notify(NOTIFICATION_ID, notification)
-        listen(2300)
     }
 
     private fun say(text: String) {
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "alice-${System.currentTimeMillis()}")
+        val engine = tts ?: return
+        speechService?.setPause(true)
+        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(id: String?) {}
+            override fun onDone(id: String?) { handler.post { if (running) speechService?.setPause(false) } }
+            @Deprecated("Deprecated in Java")
+            override fun onError(id: String?) { handler.post { if (running) speechService?.setPause(false) } }
+        })
+        engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "alice-${System.currentTimeMillis()}")
     }
 
     override fun onInit(status: Int) {
