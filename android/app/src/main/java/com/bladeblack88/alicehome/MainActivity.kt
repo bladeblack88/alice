@@ -41,8 +41,13 @@ class MainActivity : Activity() {
     }
     private fun startVoiceService() {
         val i=Intent(this,VoiceService::class.java)
-        if(android.os.Build.VERSION.SDK_INT>=26) startForegroundService(i) else startService(i)
-        status.text="Голосовая активация включена"
+        try {
+            if(android.os.Build.VERSION.SDK_INT>=26) startForegroundService(i) else startService(i)
+            status.text="Голосовая активация включена"
+        } catch (_: Exception) {
+            // Keep the display usable even if Android or the device firmware blocks the voice service.
+            status.text="Экран работает · голосовая активация недоступна"
+        }
     }
     private fun buildDisplay() {
         val root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
