@@ -29,19 +29,26 @@ class VoiceService : Service(), TextToSpeech.OnInitListener {
 
     override fun onCreate() {
         super.onCreate()
-        tts = TextToSpeech(this, this)
-        createChannel()
-        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else Notification.Builder(this)
-        val notification = builder
-            .setContentTitle("Алиса Дом")
-            .setContentText("Голосовая активация «Алиса» включена")
-            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setOngoing(true)
-            .build()
-        startForeground(NOTIFICATION_ID, notification)
-        cpuLock = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AliceHome:Voice").apply { setReferenceCounted(false); acquire() }
-        running = true
-        listen()
+        try {
+            createChannel()
+            val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else Notification.Builder(this)
+            val notification = builder
+                .setContentTitle("Алиса Дом")
+                .setContentText("Голосовая активация «Алиса» включена")
+                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setOngoing(true)
+                .build()
+            startForeground(NOTIFICATION_ID, notification)
+            tts = TextToSpeech(this, this)
+            cpuLock = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AliceHome:Voice").apply { setReferenceCounted(false); acquire() }
+            running = true
+            listen()
+        } catch (_: Exception) {
+            // A service failure must not take down the display process.
+            running = false
+            try { stopForeground(true) } catch (_: Exception) {}
+            stopSelf()
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
