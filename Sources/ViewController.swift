@@ -1,7 +1,8 @@
 import UIKit
 
 final class ViewController: UIViewController {
-    private let assistant = VoiceAssistant()\n    private let weatherService = WeatherService()
+    private let assistant = VoiceAssistant()
+    private let weatherService = WeatherService()
     private let clockLabel = UILabel()
     private let dateLabel = UILabel()
     private let greetingLabel = UILabel()
