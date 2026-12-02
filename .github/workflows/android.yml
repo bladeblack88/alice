@@ -26,6 +26,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      - name: Prepare offline Russian voice model
+        run: |
+          mkdir -p /tmp/vosk-model android/app/src/main/assets
+          curl -L --fail --retry 3 https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip -o /tmp/vosk-model/model.zip
+          unzip -q /tmp/vosk-model/model.zip -d /tmp/vosk-model
+          mv /tmp/vosk-model/vosk-model-small-ru-0.22 android/app/src/main/assets/model-ru
       - name: Build APK
         run: gradle --no-daemon -p android :app:assembleDebug
       - name: Prepare APK
