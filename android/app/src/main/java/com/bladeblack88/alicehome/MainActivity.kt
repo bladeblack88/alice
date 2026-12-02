@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.*
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -15,105 +16,356 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.text.SimpleDateFormat
-import java.util.*
+import java.util.Date
+import java.util.Locale
+import kotlin.math.sin
 
 class MainActivity : Activity() {
     private lateinit var clock: TextView
     private lateinit var date: TextView
     private lateinit var status: TextView
     private lateinit var handler: Handler
+
     private val tick = object : Runnable {
         override fun run() {
-            val now=Date()
-            clock.text=SimpleDateFormat("HH:mm",Locale("ru","RU")).format(now)
-            date.text=SimpleDateFormat("EEEE, d MMMM",Locale("ru","RU")).format(now)
-            handler.postDelayed(this,1000)
+            val now = Date()
+            clock.text = SimpleDateFormat("HH:mm", Locale("ru", "RU")).format(now)
+            date.text = SimpleDateFormat("EEEE, d MMMM", Locale("ru", "RU")).format(now)
+                .replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale("ru", "RU")) else it.toString() }
+            handler.postDelayed(this, 1000)
         }
     }
-    private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
-    override fun onCreate(savedInstanceState:Bundle?) {
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         handler = Handler(Looper.getMainLooper())
+        requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        window.statusBarColor=Color.BLACK; window.navigationBarColor=Color.BLACK
+        hideSystemUi()
         buildDisplay()
         handler.post(tick)
-        val permissions= arrayOf(Manifest.permission.RECORD_AUDIO,Manifest.permission.ACCESS_COARSE_LOCATION,Manifest.permission.ACCESS_FINE_LOCATION)
-        val missing=permissions.filter { checkSelfPermission(it)!=PackageManager.PERMISSION_GRANTED }
-        if(missing.isNotEmpty()) requestPermissions(missing.toTypedArray(),41) else startVoiceService()
+
+        val permissions = arrayOf(
+            Manifest.permission.RECORD_AUDIO,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        )
+        val missing = permissions.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 41) else startVoiceService()
     }
+
+    private fun hideSystemUi() {
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = (
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                or View.SYSTEM_UI_FLAG_FULLSCREEN
+                or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            )
+    }
+
     private fun startVoiceService() {
-        val i=Intent(this,VoiceService::class.java)
         try {
-            if(android.os.Build.VERSION.SDK_INT>=26) startForegroundService(i) else startService(i)
-            status.text="Голосовая активация включена"
+            val intent = Intent(this, VoiceService::class.java)
+            if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+            status.text = "Голосовой помощник запускается · скажите «Алиса»"
         } catch (_: Exception) {
-            // Keep the display usable even if Android or the device firmware blocks the voice service.
-            status.text="Экран работает · голосовая активация недоступна"
+            status.text = "Голосовой модуль не запустился · проверьте разрешение микрофона"
         }
     }
+
     private fun buildDisplay() {
-        val root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
-        val screen=FrameLayout(this).apply { addView(Scenery(this@MainActivity),FrameLayout.LayoutParams(-1,-1)) }
-        val content=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER_HORIZONTAL; setPadding(dp(18),dp(24),dp(18),dp(12)) }
-        content.addView(label("АЛИСА ДОМ",12f,Color.LTGRAY),LinearLayout.LayoutParams(-1,dp(30)))
-        clock=label("12:35",72f,Color.WHITE).apply { typeface=Typeface.create("sans-serif-light",Typeface.NORMAL); setShadowLayer(16f,0f,2f,Color.BLACK) }
-        date=label("",16f,Color.WHITE).apply { setShadowLayer(8f,0f,1f,Color.BLACK) }
-        content.addView(clock,LinearLayout.LayoutParams(-1,dp(100)))
-        content.addView(date,LinearLayout.LayoutParams(-1,dp(30)))
-        content.addView(View(this),LinearLayout.LayoutParams(1,0,1f))
-        val cards=LinearLayout(this).apply { gravity=Gravity.CENTER; orientation=LinearLayout.HORIZONTAL }
-        cards.addView(card("ПОГОДА","Спросите","«Алиса, погода»"),cardParams())
-        cards.addView(card("БУДИЛЬНИК","Голосом","«Алиса, на 7:30»"),cardParams())
-        cards.addView(card("УМНЫЙ ДОМ","Скоро","Подключение"),cardParams())
-        content.addView(cards,LinearLayout.LayoutParams(-1,dp(76)))
-        status=label("Скажите «Алиса»",13f,Color.WHITE)
-        content.addView(status,LinearLayout.LayoutParams(-1,dp(38)))
-        screen.addView(content,FrameLayout.LayoutParams(-1,-1))
-        root.addView(screen,LinearLayout.LayoutParams(-1,0,.73f))
-        val speaker=SpeakerPanel(this)
-        root.addView(speaker,LinearLayout.LayoutParams(-1,0,.27f))
-        speaker.addView(label("xiaomi  •  Умный голосовой дисплей",12f,Color.GRAY),FrameLayout.LayoutParams(-1,-1))
+        val root = FrameLayout(this)
+        root.addView(AmbientBackdrop(this), FrameLayout.LayoutParams(-1, -1))
+
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(34), dp(20), dp(34), dp(22))
+        }
+        root.addView(page, FrameLayout.LayoutParams(-1, -1))
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val brand = TextView(this).apply {
+            text = "◉   АЛИСА ДОМ"
+            textSize = 13f
+            letterSpacing = 0.16f
+            setTextColor(Color.rgb(226, 233, 255))
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        }
+        header.addView(brand, LinearLayout.LayoutParams(0, dp(34), 1f))
+        val live = TextView(this).apply {
+            text = "●  ДОМАШНИЙ ЭКРАН"
+            textSize = 10f
+            letterSpacing = 0.12f
+            setTextColor(Color.rgb(178, 205, 218))
+            background = rounded(Color.argb(42, 170, 205, 235), dp(18), Color.argb(55, 205, 225, 255))
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+        }
+        header.addView(live)
+        page.addView(header, LinearLayout.LayoutParams(-1, dp(42)))
+
+        val main = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        page.addView(main, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val left = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), dp(4), dp(20), dp(4))
+        }
+        main.addView(left, LinearLayout.LayoutParams(0, -1, 1.12f))
+
+        val greeting = TextView(this).apply {
+            text = "ДОБРО ПОЖАЛОВАТЬ ДОМОЙ"
+            textSize = 10f
+            letterSpacing = 0.22f
+            setTextColor(Color.rgb(169, 190, 225))
+        }
+        left.addView(greeting)
+        clock = TextView(this).apply {
+            text = "12:35"
+            textSize = 88f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            includeFontPadding = false
+            setShadowLayer(dp(22).toFloat(), 0f, dp(4).toFloat(), Color.argb(90, 0, 0, 0))
+        }
+        left.addView(clock, LinearLayout.LayoutParams(-1, dp(112)))
+        date = TextView(this).apply {
+            textSize = 17f
+            setTextColor(Color.rgb(215, 222, 243))
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        }
+        left.addView(date)
+        val weather = TextView(this).apply {
+            text = "☼    Погода и прогноз доступны голосом"
+            textSize = 12f
+            setTextColor(Color.rgb(221, 229, 248))
+            background = rounded(Color.argb(42, 210, 224, 255), dp(16), Color.argb(42, 220, 232, 255))
+            setPadding(dp(15), dp(11), dp(15), dp(11))
+        }
+        val weatherParams = LinearLayout.LayoutParams(-2, -2)
+        weatherParams.topMargin = dp(20)
+        left.addView(weather, weatherParams)
+
+        val right = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(6), 0, dp(6))
+        }
+        main.addView(right, LinearLayout.LayoutParams(0, -1, 1f))
+
+        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        right.addView(row1, LinearLayout.LayoutParams(-1, 0, 1f))
+        right.addView(row2, LinearLayout.LayoutParams(-1, 0, 1f))
+        row1.addView(tile("⌂", "УМНЫЙ ДОМ", "Комнаты и устройства", "Подключение устройств"), tileParams())
+        row1.addView(tile("♫", "МУЗЫКА", "Любимые треки", "Скоро"), tileParams())
+        row2.addView(tile("◷", "БУДИЛЬНИК", "Голосовые команды", "«Алиса, разбуди в 7»"), tileParams())
+        row2.addView(tile("☼", "ПОГОДА", "Спросите Алису", "«Какая погода сегодня?»"), tileParams())
+
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), dp(8), dp(2), 0)
+        }
+        val orb = VoiceOrb(this)
+        footer.addView(orb, LinearLayout.LayoutParams(dp(54), dp(54)))
+        val voiceText = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), 0, 0, 0)
+        }
+        val voiceTitle = TextView(this).apply {
+            text = "Я рядом. Скажите «Алиса»"
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        }
+        status = TextView(this).apply {
+            text = "Голосовой помощник готовится к запуску"
+            textSize = 10f
+            setTextColor(Color.rgb(166, 183, 213))
+        }
+        voiceText.addView(voiceTitle)
+        voiceText.addView(status)
+        footer.addView(voiceText, LinearLayout.LayoutParams(0, -2, 1f))
+        val hint = TextView(this).apply {
+            text = "ВСЕГДА НА СВЯЗИ"
+            textSize = 9f
+            letterSpacing = 0.16f
+            setTextColor(Color.rgb(155, 177, 208))
+        }
+        footer.addView(hint)
+        page.addView(footer, LinearLayout.LayoutParams(-1, dp(64)))
+
         setContentView(root)
     }
-    private fun label(s:String,size:Float,color:Int)=TextView(this).apply { text=s;textSize=size;setTextColor(color);gravity=Gravity.CENTER }
-    private fun card(a:String,b:String,c:String)=LinearLayout(this).apply {
-        orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER;setPadding(dp(5),dp(6),dp(5),dp(6))
-        background=android.graphics.drawable.GradientDrawable().apply { setColor(Color.argb(150,25,20,40));cornerRadius=dp(8).toFloat();setStroke(dp(1),Color.argb(55,255,255,255)) }
-        addView(label(a,8f,Color.LTGRAY));addView(label(b,16f,Color.WHITE));addView(label(c,8f,Color.LTGRAY))
-    }
-    private fun cardParams()=LinearLayout.LayoutParams(0,-1,1f).apply { setMargins(dp(3),0,dp(3),0) }
-    override fun onRequestPermissionsResult(code:Int,p:Array<out String>,r:IntArray) {
-        super.onRequestPermissionsResult(code,p,r)
-        if(code==41 && checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED) startVoiceService()
-        else status.text="Разреши микрофон для активации «Алиса»"
-    }
-    override fun onDestroy(){ handler.removeCallbacks(tick); super.onDestroy() }
-}
 
-private class Scenery(context:android.content.Context):View(context) {
-    private val p=Paint(Paint.ANTI_ALIAS_FLAG)
-    override fun onDraw(c:Canvas) {
-        val w=width.toFloat();val h=height.toFloat()
-        p.shader=LinearGradient(0f,0f,0f,h,intArrayOf(Color.rgb(13,28,66),Color.rgb(100,65,112),Color.rgb(220,120,130),Color.rgb(12,15,24)),null,Shader.TileMode.CLAMP)
-        c.drawRect(0f,0f,w,h,p);p.shader=null
-        val r=Random(23);p.color=Color.argb(210,255,255,255)
-        repeat(90){c.drawCircle(r.nextFloat()*w,r.nextFloat()*h*.56f,r.nextFloat()*1.3f+.3f,p)}
-        val back=Path().apply{moveTo(0f,h*.63f);lineTo(w*.13f,h*.39f);lineTo(w*.27f,h*.59f);lineTo(w*.45f,h*.42f);lineTo(w*.63f,h*.62f);lineTo(w*.82f,h*.4f);lineTo(w,h*.61f);lineTo(w,h);lineTo(0f,h);close()}
-        p.color=Color.rgb(34,35,48);c.drawPath(back,p)
-        val front=Path().apply{moveTo(0f,h*.73f);lineTo(w*.18f,h*.57f);lineTo(w*.32f,h*.72f);lineTo(w*.52f,h*.56f);lineTo(w*.72f,h*.74f);lineTo(w*.9f,h*.57f);lineTo(w,h*.69f);lineTo(w,h);lineTo(0f,h);close()}
-        p.color=Color.rgb(9,12,19);c.drawPath(front,p)
+    private fun tile(icon: String, title: String, subtitle: String, detail: String): View {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18), dp(12), dp(14), dp(12))
+            background = rounded(Color.argb(76, 17, 29, 59), dp(20), Color.argb(58, 210, 226, 255))
+        }
+        val symbol = TextView(this).apply {
+            text = icon
+            textSize = 25f
+            setTextColor(Color.rgb(163, 202, 255))
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        }
+        val heading = TextView(this).apply {
+            text = title
+            textSize = 9f
+            letterSpacing = 0.16f
+            setTextColor(Color.rgb(167, 190, 226))
+        }
+        val value = TextView(this).apply {
+            text = subtitle
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        }
+        val foot = TextView(this).apply {
+            text = detail
+            textSize = 10f
+            setTextColor(Color.rgb(169, 186, 218))
+        }
+        card.addView(symbol, LinearLayout.LayoutParams(-1, dp(30)))
+        val hp = LinearLayout.LayoutParams(-1, -2)
+        hp.topMargin = dp(5)
+        card.addView(heading, hp)
+        val vp = LinearLayout.LayoutParams(-1, -2)
+        vp.topMargin = dp(3)
+        card.addView(value, vp)
+        val fp = LinearLayout.LayoutParams(-1, -2)
+        fp.topMargin = dp(4)
+        card.addView(foot, fp)
+        return card
     }
-}
-private class SpeakerPanel(context:android.content.Context):FrameLayout(context) {
-    private val mesh=object:View(context){
-        private val p=Paint(Paint.ANTI_ALIAS_FLAG)
-        override fun onDraw(c:Canvas){
-            p.shader=LinearGradient(0f,0f,0f,height.toFloat(),Color.rgb(39,39,41),Color.rgb(13,13,15),Shader.TileMode.CLAMP)
-            c.drawRect(0f,0f,width.toFloat(),height.toFloat(),p);p.shader=null;p.color=Color.argb(38,220,220,220)
-            val step=5*resources.displayMetrics.density;var y=0f
-            while(y<height){var x=0f;while(x<width){c.drawCircle(x,y,.65f,p);x+=step};y+=step}
+
+    private fun tileParams() = LinearLayout.LayoutParams(0, -1, 1f).apply {
+        setMargins(dp(6), dp(6), dp(6), dp(6))
+    }
+
+    private fun rounded(fill: Int, radius: Int, stroke: Int) = GradientDrawable().apply {
+        setColor(fill)
+        cornerRadius = radius.toFloat()
+        setStroke(dp(1), stroke)
+    }
+
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, results)
+        if (code == 41 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            startVoiceService()
+        } else {
+            status.text = "Разрешите доступ к микрофону в настройках"
         }
     }
-    init{addView(mesh,LayoutParams(-1,-1))}
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemUi()
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacks(tick)
+        super.onDestroy()
+    }
+}
+
+private class AmbientBackdrop(context: android.content.Context) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        paint.shader = LinearGradient(
+            0f, 0f, w, h,
+            intArrayOf(Color.rgb(9, 20, 48), Color.rgb(38, 48, 91), Color.rgb(113, 83, 119), Color.rgb(16, 25, 45)),
+            floatArrayOf(0f, .42f, .72f, 1f), Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, w, h, paint)
+        paint.shader = null
+
+        paint.color = Color.argb(22, 185, 210, 255)
+        canvas.drawCircle(w * .77f, h * .12f, h * .38f, paint)
+        paint.color = Color.argb(18, 245, 194, 179)
+        canvas.drawCircle(w * .83f, h * .16f, h * .24f, paint)
+
+        val back = Path().apply {
+            moveTo(0f, h * .76f)
+            lineTo(w * .14f, h * .49f); lineTo(w * .28f, h * .69f)
+            lineTo(w * .45f, h * .43f); lineTo(w * .62f, h * .68f)
+            lineTo(w * .79f, h * .46f); lineTo(w, h * .7f)
+            lineTo(w, h); lineTo(0f, h); close()
+        }
+        paint.color = Color.argb(100, 19, 29, 58)
+        canvas.drawPath(back, paint)
+
+        val front = Path().apply {
+            moveTo(0f, h * .86f)
+            lineTo(w * .18f, h * .68f); lineTo(w * .34f, h * .82f)
+            lineTo(w * .52f, h * .65f); lineTo(w * .72f, h * .84f)
+            lineTo(w * .9f, h * .66f); lineTo(w, h * .78f)
+            lineTo(w, h); lineTo(0f, h); close()
+        }
+        paint.color = Color.argb(160, 7, 14, 30)
+        canvas.drawPath(front, paint)
+
+        paint.color = Color.argb(100, 220, 231, 255)
+        val seed = java.util.Random(23)
+        repeat(55) {
+            canvas.drawCircle(seed.nextFloat() * w, seed.nextFloat() * h * .38f, seed.nextFloat() * 1.1f + .3f, paint)
+        }
+    }
+}
+
+private class VoiceOrb(context: android.content.Context) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val handler = Handler(Looper.getMainLooper())
+    private val pulse = object : Runnable {
+        override fun run() {
+            invalidate()
+            handler.postDelayed(this, 48)
+        }
+    }
+
+    init {
+        handler.post(pulse)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val t = android.os.SystemClock.uptimeMillis() / 1000.0
+        val cx = width / 2f
+        val cy = height / 2f
+        val base = (width.coerceAtMost(height) / 2f) * .68f
+        val wave = (sin(t * 2.0) + 1.0) * .5
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1.4f
+        paint.color = Color.argb((35 + wave * 35).toInt(), 117, 207, 255)
+        canvas.drawCircle(cx, cy, base + 5f + wave.toFloat() * 5f, paint)
+        paint.style = Paint.Style.FILL
+        paint.shader = RadialGradient(
+            cx, cy, base,
+            intArrayOf(Color.rgb(190, 229, 255), Color.rgb(83, 145, 231), Color.rgb(54, 72, 163), Color.TRANSPARENT),
+            floatArrayOf(0f, .35f, .72f, 1f), Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(cx, cy, base, paint)
+        paint.shader = null
+        paint.color = Color.argb(210, 255, 255, 255)
+        canvas.drawCircle(cx - base * .22f, cy - base * .28f, base * .09f, paint)
+    }
+
+    override fun onDetachedFromWindow() {
+        handler.removeCallbacks(pulse)
+        super.onDetachedFromWindow()
+    }
 }
