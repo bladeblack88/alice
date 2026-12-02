@@ -77,7 +77,7 @@ class MainActivity : Activity() {
     private fun cardParams()=LinearLayout.LayoutParams(0,-1,1f).apply { setMargins(dp(3),0,dp(3),0) }
     override fun onRequestPermissionsResult(code:Int,p:Array<out String>,r:IntArray) {
         super.onRequestPermissionsResult(code,p,r)
-        if(code==41 && r.isNotEmpty() && r[0]==PackageManager.PERMISSION_GRANTED) startVoiceService()
+        if(code==41 && checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED) startVoiceService()
         else status.text="Разреши микрофон для активации «Алиса»"
     }
     override fun onDestroy(){ handler.removeCallbacks(tick); super.onDestroy() }
