@@ -6,6 +6,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.*
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -19,7 +21,7 @@ class MainActivity : Activity() {
     private lateinit var clock: TextView
     private lateinit var date: TextView
     private lateinit var status: TextView
-    private val handler = android.os.Handler(mainLooper)
+    private lateinit var handler: Handler
     private val tick = object : Runnable {
         override fun run() {
             val now=Date()
@@ -31,6 +33,7 @@ class MainActivity : Activity() {
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
+        handler = Handler(Looper.getMainLooper())
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.statusBarColor=Color.BLACK; window.navigationBarColor=Color.BLACK
         buildDisplay()
