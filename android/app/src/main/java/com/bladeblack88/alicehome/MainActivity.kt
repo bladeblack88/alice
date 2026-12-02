@@ -3,6 +3,9 @@ package com.bladeblack88.alicehome
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.*
 import android.graphics.drawable.GradientDrawable
@@ -25,6 +28,12 @@ class MainActivity : Activity() {
     private lateinit var date: TextView
     private lateinit var status: TextView
     private lateinit var handler: Handler
+    private var receiverRegistered = false
+    private val voiceStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            status.text = intent?.getStringExtra("message") ?: "Состояние голосового модуля неизвестно"
+        }
+    }
 
     private val tick = object : Runnable {
         override fun run() {
@@ -46,6 +55,14 @@ class MainActivity : Activity() {
         hideSystemUi()
         buildDisplay()
         handler.post(tick)
+        val filter = IntentFilter("com.bladeblack88.alicehome.VOICE_STATE")
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(voiceStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(voiceStateReceiver, filter)
+        }
+        receiverRegistered = true
 
         val permissions = arrayOf(
             Manifest.permission.RECORD_AUDIO,
@@ -72,7 +89,7 @@ class MainActivity : Activity() {
         try {
             val intent = Intent(this, VoiceService::class.java)
             if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
-            status.text = "Голосовой помощник запускается · скажите «Алиса»"
+            status.text = "Запрашиваю запуск голосового модуля…"
         } catch (_: Exception) {
             status.text = "Голосовой модуль не запустился · проверьте разрешение микрофона"
         }
@@ -278,6 +295,10 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         handler.removeCallbacks(tick)
+        if (receiverRegistered) {
+            try { unregisterReceiver(voiceStateReceiver) } catch (_: Exception) {}
+            receiverRegistered = false
+        }
         super.onDestroy()
     }
 }
