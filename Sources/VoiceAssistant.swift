@@ -5,6 +5,7 @@ import AVFoundation
 final class VoiceAssistant {
     var onStateChange: ((String) -> Void)?
     var onRecognizedText: ((String) -> Void)?
+    var onFinalText: ((String) -> Void)?
 
     private let audioEngine = AVAudioEngine()
     private let synthesizer = AVSpeechSynthesizer()
@@ -32,7 +33,6 @@ final class VoiceAssistant {
         do {
             try AVAudioSession.sharedInstance().setCategory(.record, mode: .measurement, options: .duckOthers)
             try AVAudioSession.sharedInstance().setActive(true, options: .notifyOthersOnDeactivation)
-
             recognitionTask?.cancel()
             recognitionTask = nil
 
@@ -56,6 +56,7 @@ final class VoiceAssistant {
                     DispatchQueue.main.async {
                         self?.onRecognizedText?(text)
                         if result.isFinal {
+                            self?.onFinalText?(text)
                             self?.stopListening()
                         }
                     }
