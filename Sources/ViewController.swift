@@ -13,12 +13,14 @@ final class ViewController: UIViewController {
     private let musicValueLabel = UILabel()
     private let listeningHintLabel = UILabel()
     private var assistantIsListening = false
+    private var currentWeatherText = "Погода ещё загружается"
     private var clockTimer: Timer?
 
     override func viewDidLoad() {
         super.viewDidLoad()
         buildInterface()
         configureAssistant()
+        configureWeather()
         updateClock()
         clockTimer = Timer.scheduledTimer(timeInterval: 30, target: self,
                                           selector: #selector(updateClock), userInfo: nil, repeats: true)
@@ -211,6 +213,11 @@ final class ViewController: UIViewController {
                 self?.transcriptLabel.text = "Ты: " + text
             }
         }
+        assistant.onFinalText = { [weak self] text in
+            DispatchQueue.main.async {
+                self?.handleRecognizedCommand(text)
+            }
+        }
         assistant.requestPermissions { [weak self] allowed in
             self?.statusLabel.text = allowed
                 ? "Я рядом. Нажми кнопку, чтобы поговорить"
@@ -220,9 +227,49 @@ final class ViewController: UIViewController {
 
     private func configureWeather() {
         weatherService.onUpdate = { [weak self] value in
+            self?.currentWeatherText = value
             self?.weatherValueLabel.text = value
         }
         weatherService.start()
+    }
+
+
+    private func handleRecognizedCommand(_ phrase: String) {
+        var command = phrase.lowercased()
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if command.hasPrefix("алиса") {
+            command = String(command.dropFirst("алиса".count))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        let answer: String
+        if command.contains("погод") || command.contains("на улице") {
+            answer = "Сейчас у вас: \(currentWeatherText)."
+        } else if command.contains("время") || command.contains("который час") {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "ru_RU")
+            formatter.dateFormat = "HH:mm"
+            answer = "Сейчас \(formatter.string(from: Date()))."
+        } else if command.contains("дата") || command.contains("число") || command.contains("какой сегодня день") {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "ru_RU")
+            formatter.dateFormat = "d MMMM, EEEE"
+            answer = "Сегодня \(formatter.string(from: Date()))."
+        } else if command.contains("привет") || command.contains("здравствуй") {
+            answer = "Привет! Я здесь. Чем помочь?"
+        } else if command.contains("что ты умеешь") || command.contains("помощь") {
+            answer = "Пока я умею сообщать время, дату и погоду. Остальные функции мы постепенно подключим."
+        } else if command.isEmpty {
+            answer = "Я слушаю. Скажи, что тебе нужно."
+        } else {
+            answer = "Я услышала: \(phrase). Пока я умею отвечать на вопросы о времени, дате и погоде."
+        }
+
+        transcriptLabel.text = "Ты: \(phrase)\n\nАлиса: \(answer)"
+        statusLabel.text = "Готова помочь"
+        assistantIsListening = false
+        orbButton.backgroundColor = UIColor(red: 0.25, green: 0.34, blue: 0.88, alpha: 1)
+        assistant.speak(answer)
     }
 
     @objc private func microphoneTapped() {
