@@ -144,9 +144,8 @@ class VoiceService : Service(), TextToSpeech.OnInitListener {
                 val command = phrase.substringAfter("алиса").trim(' ', ',', '.', '!', '?')
                 if (command.isNotBlank()) execute(command) else {
                     say("Да, я слушаю")
-                    listen(1100)
                 }
-            } else listen()
+            }
         } else execute(phrase)
     }
 
@@ -273,9 +272,11 @@ class VoiceService : Service(), TextToSpeech.OnInitListener {
     override fun onDestroy() {
         running = false
         handler.removeCallbacksAndMessages(null)
-        recognizer?.stopListening()
-        recognizer?.destroy()
-        recognizer = null
+        speechService?.stop()
+        speechService?.shutdown()
+        speechService = null
+        voskModel?.close()
+        voskModel = null
         if (cpuLock?.isHeld == true) cpuLock?.release()
         tts?.shutdown()
         super.onDestroy()
